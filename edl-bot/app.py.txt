@@ -1,0 +1,236 @@
+import os
+import telebot
+import requests
+import time
+import logging
+from flask import Flask
+
+# Настройка логирования
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Flask app для Render
+app = Flask(__name__)
+
+@app.route('/')
+def home():
+    return "🟢 EDL Bot работает! Соловьёв Н. С."
+
+@app.route('/health')
+def health():
+    return "OK"
+
+# Получаем токен
+BOT_TOKEN = os.environ.get('BOT_TOKEN')
+if not BOT_TOKEN:
+    logger.error("❌ BOT_TOKEN не найден!")
+    exit(1)
+
+bot = telebot.TeleBot(BOT_TOKEN)
+
+class EDLBot:
+    def __init__(self):
+        self.setup_handlers()
+        self.user_stats = {'users': 0, 'questions': 0}
+        
+    def setup_handlers(self):
+        @bot.message_handler(commands=['start', 'help'])
+        def send_welcome(message):
+            welcome_text = """
+⚖️ *Добро пожаловать в EDL*
+
+*Официальный бот по законодательству РБ*
+
+👨‍💻 *Создатель:* Соловьёв Н. С.
+🔐 *Все права защищены* © 2024
+
+*Команды:*
+/ask [вопрос] - задать юридический вопрос
+/laws - список кодексов РБ  
+/status - статус бота
+
+*Примеры:*
+• /ask Можно ли курить на остановке?
+• /ask Когда положен первый отпуск?
+• /ask Штраф за превышение скорости
+            """
+            bot.reply_to(message, welcome_text, parse_mode='Markdown')
+            self.user_stats['users'] += 1
+            
+        @bot.message_handler(commands=['ask'])
+        def handle_ask(message):
+            question = message.text.replace('/ask', '').strip()
+            if not question:
+                bot.reply_to(message, "❌ Напишите вопрос после /ask")
+                return
+                
+            bot.send_chat_action(message.chat.id, 'typing')
+            answer = self.get_smart_answer(question)
+            bot.reply_to(message, answer, parse_mode='Markdown')
+            self.user_stats['questions'] += 1
+            
+        @bot.message_handler(commands=['laws'])
+        def show_laws(message):
+            laws_text = """
+📚 *Кодексы Республики Беларусь:*
+
+• *Гражданский кодекс* - имущественные отношения
+• *Трудовой кодекс* - трудовые отношения
+• *Налоговый кодекс* - налоги и сборы
+• *Уголовный кодекс* - преступления и наказания
+• *КоАП РБ* - административные правонарушения  
+• *Жилищный кодекс* - жилищные вопросы
+• *Кодекс о браке и семье* - семейные отношения
+
+💡 *Спросите:* "Что регулирует трудовой кодекс?"
+            """
+            bot.reply_to(message, laws_text, parse_mode='Markdown')
+            
+        @bot.message_handler(commands=['status'])
+        def show_status(message):
+            status_text = f"""
+🟢 *СТАТУС: EDL АКТИВЕН*
+
+👨‍💻 *Создатель:* Соловьёв Н. С.
+🔐 *Все права защищены* © 2024
+💰 *Стоимость:* 0 рублей
+⏱️ *Режим:* 24/7
+
+📊 *Статистика:*
+• Пользователей: {self.user_stats['users']}
+• Вопросов: {self.user_stats['questions']}
+
+*EDL - ваш надежный юридический помощник!*
+            """
+            bot.reply_to(message, status_text, parse_mode='Markdown')
+            
+        @bot.message_handler(func=lambda message: True)
+        def handle_all_messages(message):
+            if len(message.text.strip()) > 3:
+                bot.send_chat_action(message.chat.id, 'typing')
+                answer = self.get_smart_answer(message.text)
+                bot.reply_to(message, answer, parse_mode='Markdown')
+                self.user_stats['questions'] += 1
+    
+    def get_smart_answer(self, question):
+        """Умная система ответов"""
+        question_lower = question.lower()
+        
+        # База знаний
+        knowledge_base = {
+            'курение': self.get_smoking_law(),
+            'отпуск': self.get_vacation_law(),
+            'налог': self.get_tax_law(),
+            'алкоголь': self.get_alcohol_law(),
+            'скорость': self.get_speed_law(),
+            'развод': self.get_divorce_law(),
+            'аренда': self.get_rent_law(),
+            'штраф': self.get_fine_law()
+        }
+        
+        # Ищем совпадения
+        for keyword, answer in knowledge_base.items():
+            if keyword in question_lower:
+                return answer
+        
+        # Если не нашли - общий ответ
+        return self.get_general_response(question)
+    
+    def get_smoking_law(self):
+        return """
+🚭 *Курение в общественных местах*
+
+📋 *Запрещено:*
+• Остановки общественного транспорта
+• Подъезды, лифты, лестничные клетки
+• Детские площадки
+• Учреждения образования и здравоохранения
+
+⚖️ *Ответственность:*
+• *Статья 18.16 КоАП РБ*
+• Штраф: от 0.5 до 4 базовых величин (21-168 рублей)
+
+💡 *Разрешено:* в специально оборудованных местах
+
+👨‍💻 *Создатель EDL:* Соловьёв Н. С.
+🔐 *Все права защищены*
+"""
+    
+    def get_vacation_law(self):
+        return """
+🏖️ *Трудовой отпуск в РБ*
+
+📋 *Основные положения:*
+• Минимум 24 календарных дня (*ст. 150 ТК РБ*)
+• Право на отпуск после 6 месяцев работы (*ст. 154 ТК РБ*)
+• Основная часть отпуска - не менее 14 дней
+
+💰 *Оплата:*
+• Средний заработок за 12 месяцев
+• Выплата за 2 дня до начала отпуска
+
+👨‍💻 *Создатель EDL:* Соловьёв Н. С.
+🔐 *Все права защищены*
+"""
+    
+    def get_general_response(self, question):
+        return f"""
+❓ *Вопрос:* "{question}"
+
+🤔 *Для точного ответа уточните:*
+
+💡 *Примеры правильных вопросов:*
+• "Какая статья за курение в подъезде?"
+• "Когда положен первый отпуск по Трудовому кодексу?"
+• "Штраф за превышение скорости в городе"
+
+🌐 *Проверить самостоятельно:*
+[Pravo.by](https://pravo.by) - официальная база законов
+
+👨‍💻 *Создатель:* Соловьёв Н. С.
+🔐 *Все права защищены © 2024*
+"""
+    
+    # Дополнительные методы для других тем
+    def get_tax_law(self):
+        return "💰 *Налоговое законодательство РБ* - Подоходный налог 13%, базовая величина 42 рубля"
+    
+    def get_alcohol_law(self):
+        return "🍺 *Распитие алкоголя* в общественных местах запрещено, штраф до 8 базовых величин"
+    
+    def get_speed_law(self):
+        return "🚗 *Превышение скорости*: до 10 км/ч - не наказывается, 10-20 км/ч - 1 базовая величина"
+    
+    def get_divorce_law(self):
+        return "💔 *Развод* регулируется Кодексом о браке и семье, раздел имущества через суд"
+    
+    def get_rent_law(self):
+        return "🏠 *Аренда жилья* - обязательная регистрация договора, налоги 13% для арендодателя"
+    
+    def get_fine_law(self):
+        return "⚖️ *Базовая величина*: 42 рубля (2024 год). Используется для расчета штрафов"
+
+# Создаем бота
+law_bot = EDLBot()
+
+def run_bot():
+    """Запуск бота с перезапуском при ошибках"""
+    while True:
+        try:
+            logger.info("🟢 Запускаем EDL Bot...")
+            bot.polling(none_stop=True, timeout=60)
+        except Exception as e:
+            logger.error(f"🔴 Ошибка: {e}")
+            logger.info("🔄 Перезапуск через 10 секунд...")
+            time.sleep(10)
+
+# Запускаем в отдельном потоке
+import threading
+bot_thread = threading.Thread(target=run_bot)
+bot_thread.daemon = True
+bot_thread.start()
+
+# Запускаем Flask
+if __name__ == '__main__':
+    logger.info("✅ EDL Bot запущен!")
+    app.run(host='0.0.0.0', port=5000, debug=False, use_reloader=False)
